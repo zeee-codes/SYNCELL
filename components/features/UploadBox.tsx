@@ -1,11 +1,13 @@
-"use client";
+'use client';
 
 import { motion } from "framer-motion";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { getAccessTokenSafe, safeAuthFetchJson } from "@/lib/authFetch";
+import { MOTION_DURATION, MOTION_EASE } from "@/lib/motion";
 
 interface UploadBoxProps {
   profileId: string;
@@ -19,6 +21,17 @@ interface UploadResult {
 const UPLOAD_RETRIES = 2;
 const UPLOAD_TIMEOUT_MS = 20000;
 
+function extractErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (typeof error === 'string' && error.trim()) return error.trim();
+  if (error && typeof error === 'object') {
+    const payload = error as Record<string, unknown>;
+    if (typeof payload.message === 'string' && payload.message.trim()) return payload.message.trim();
+    if (typeof payload.error === 'string' && payload.error.trim()) return payload.error.trim();
+  }
+  return fallback;
+}
+
 export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
   const [title, setTitle] = useState("");
   const [type, setType] = useState("lab");
@@ -26,11 +39,20 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [dropPulse, setDropPulse] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!dropPulse) return;
+    const timeout = window.setTimeout(() => setDropPulse(false), 320);
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [dropPulse]);
 
   const uploadWithProgress = async (selectedFile: File): Promise<UploadResult> => {
     const tokenResult = await getAccessTokenSafe();
@@ -52,9 +74,25 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
       };
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(JSON.parse(xhr.responseText) as UploadResult);
+          try {
+            const parsed = JSON.parse(xhr.responseText) as UploadResult;
+            if (!parsed?.url) {
+              reject(new Error("Upload response is missing file URL"));
+              return;
+            }
+            resolve(parsed);
+          } catch {
+            reject(new Error("Upload response could not be parsed"));
+          }
         } else {
-          reject(new Error("Upload failed"));
+          let serverMessage = `Upload failed (${xhr.status})`;
+          try {
+            const payload = JSON.parse(xhr.responseText) as { error?: string; message?: string };
+            serverMessage = payload.error || payload.message || serverMessage;
+          } catch {
+            // Keep fallback message when response is not JSON.
+          }
+          reject(new Error(serverMessage));
         }
       };
       xhr.onerror = () => reject(new Error("Upload network error"));
@@ -118,7 +156,7 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
       onCreated();
     } catch (submitError: unknown) {
       console.error("Record upload/create failed", submitError);
-      setError("Could not save this record. Please retry.");
+      setError(extractErrorMessage(submitError, "Could not save this record. Please retry."));
     } finally {
       setLoading(false);
     }
@@ -165,15 +203,42 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
         onDrop={(event) => {
           event.preventDefault();
           setDragOver(false);
+          setDropPulse(true);
           const droppedFile = event.dataTransfer.files?.[0];
           if (droppedFile) setFile(droppedFile);
         }}
-        animate={{ scale: dragOver ? 1.01 : 1 }}
+        animate={
+          dragOver
+            ? {
+                scale: 1.03,
+                boxShadow: "0 0 0 1px rgba(103, 232, 249, 0.45), 0 18px 50px -24px rgba(34, 211, 238, 0.75)",
+              }
+            : dropPulse
+              ? {
+                  scale: [1, 1.06, 0.98, 1],
+                  boxShadow: [
+                    "0 0 0 1px rgba(103, 232, 249, 0.32), 0 18px 50px -24px rgba(34, 211, 238, 0.55)",
+                    "0 0 0 1px rgba(103, 232, 249, 0.48), 0 22px 54px -22px rgba(34, 211, 238, 0.8)",
+                    "0 0 0 1px rgba(103, 232, 249, 0.28), 0 18px 50px -24px rgba(34, 211, 238, 0.55)",
+                    "0 0 0 1px rgba(103, 232, 249, 0.2), 0 12px 36px -26px rgba(34, 211, 238, 0.45)",
+                  ],
+                }
+              : {
+                  scale: 1,
+                  boxShadow: "0 0 0 1px rgba(148, 163, 184, 0.25), 0 12px 36px -26px rgba(15, 23, 42, 0.92)",
+                }
+        }
+        transition={{
+          duration: dragOver ? MOTION_DURATION.micro : MOTION_DURATION.standard,
+          ease: MOTION_EASE.transition,
+        }}
         className={`rounded-2xl border border-dashed p-4 transition ${
           dragOver ? "border-cyan-300 bg-cyan-500/10" : "border-white/20 bg-white/5"
-        }`}
+        } will-change-transform`}
       >
-        <p className="text-sm text-slate-200">Drag & drop a file here or pick one.</p>
+        <p className="text-sm text-slate-200">
+          {dragOver ? "Release to attach this file" : "Drag & drop a file here or pick one."}
+        </p>
         <input
           ref={fileRef}
           type="file"
@@ -185,21 +250,32 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
 
       {loading && progress > 0 ? (
         <div>
-          <div className="h-2 w-full rounded-full bg-white/10">
+          <div className="relative h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div
               className="h-2 rounded-full bg-gradient-to-r from-cyan-400 to-blue-500 transition-all duration-200"
               style={{ width: `${progress}%` }}
             />
+            <span className="loading-shimmer opacity-70" />
           </div>
           <p className="mt-1 text-xs text-slate-300">{progress}% uploaded</p>
         </div>
       ) : null}
 
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
-      {success ? <p className="text-sm text-emerald-300">{success}</p> : null}
+      {success ? (
+        <motion.p
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: MOTION_DURATION.standard, ease: MOTION_EASE.entry }}
+          className="inline-flex items-center gap-2 text-sm text-emerald-300"
+        >
+          <CheckCircle2 className="h-4 w-4" />
+          {success}
+        </motion.p>
+      ) : null}
 
-      <Button type="submit" disabled={loading}>
-        {loading ? "Saving..." : "Create Record"}
+      <Button type="submit" loading={loading} disabled={loading}>
+        Create Record
       </Button>
     </form>
   );

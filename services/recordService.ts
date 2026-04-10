@@ -1,8 +1,8 @@
 import { supabase } from '@/lib/supabaseClient';
-import { Record } from '@/lib/types';
+import type { MedicalRecord } from '@/types/domain';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export async function getRecordsByProfile(profileId: string, client: SupabaseClient = supabase): Promise<Record[]> {
+export async function getRecordsByProfile(profileId: string, client: SupabaseClient = supabase): Promise<MedicalRecord[]> {
   const { data, error } = await client
     .from('records')
     .select('*')
@@ -20,7 +20,7 @@ export async function createRecord(record: {
   date: string;
   file_url?: string;
   notes?: string;
-}, client: SupabaseClient = supabase): Promise<Record> {
+}, client: SupabaseClient = supabase): Promise<MedicalRecord> {
   const { data, error } = await client
     .from('records')
     .insert(record)
@@ -42,9 +42,9 @@ export async function deleteRecord(recordId: string, client: SupabaseClient = su
 
 export async function updateRecord(
   recordId: string,
-  updates: Partial<Record>,
+  updates: Partial<MedicalRecord>,
   client: SupabaseClient = supabase
-): Promise<Record> {
+): Promise<MedicalRecord> {
   const { data, error } = await client
     .from('records')
     .update(updates)

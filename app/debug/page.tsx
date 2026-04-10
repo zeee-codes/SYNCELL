@@ -1,19 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-
-interface DebugStatus {
-  supabaseConfigured: boolean;
-  userAuthenticated: boolean;
-  databaseConnection: boolean;
-  tablesExist: boolean;
-  supabaseUrl?: string;
-  userId?: string;
-  storageBuckets: string[];
-  hasRecordsBucket: boolean;
-  errors: string[];
-}
+import { getDebugStatus, type DebugStatus } from '@/services/systemService';
 
 export default function DebugPage() {
   const [status, setStatus] = useState<DebugStatus>({
@@ -28,51 +16,7 @@ export default function DebugPage() {
   const [loading, setLoading] = useState(true);
 
   const checkStatus = useCallback(async () => {
-    const results: DebugStatus = {
-      supabaseConfigured: false,
-      userAuthenticated: false,
-      databaseConnection: false,
-      tablesExist: false,
-      storageBuckets: [],
-      hasRecordsBucket: false,
-      errors: [],
-    };
-
-    try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      results.supabaseConfigured = Boolean(
-        supabaseUrl &&
-          supabaseKey &&
-          supabaseUrl !== 'https://placeholder.supabase.co' &&
-          supabaseKey !== 'placeholder-key',
-      );
-      results.supabaseUrl = supabaseUrl;
-
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-      results.userAuthenticated = Boolean(user);
-      results.userId = user?.id;
-      if (authError) results.errors.push(`Auth: ${authError.message}`);
-
-      const { error: dbError } = await supabase.from('profiles').select('*').limit(1);
-      results.databaseConnection = !dbError;
-      results.tablesExist = !dbError;
-      if (dbError) results.errors.push(`Database: ${dbError.message}`);
-
-      const { data: buckets, error: storageError } = await supabase.storage.listBuckets();
-      if (storageError) {
-        results.errors.push(`Storage: ${storageError.message}`);
-      } else {
-        results.storageBuckets = (buckets || []).map((bucket) => bucket.name);
-        results.hasRecordsBucket = results.storageBuckets.includes('records');
-      }
-    } catch (error: unknown) {
-      results.errors.push(error instanceof Error ? error.message : 'Unexpected debug error');
-    }
-
+    const results = await getDebugStatus();
     setStatus(results);
     setLoading(false);
   }, []);

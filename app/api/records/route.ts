@@ -1,35 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createRecord, getRecordsByProfile } from '@/services/recordService';
-import { getProfileById } from '@/services/profileService';
+import { requireApiRole } from '@/lib/apiAuth';
 import { getErrorMessage } from '@/lib/error';
-import { getRequestAuth } from '@/lib/supabaseServer';
+import {
+  assertTimelineAccess,
+  createMedicalEvent,
+  listMedicalRecordsByPatientProfile,
+} from '@/services/eventService';
 
 export async function GET(req: NextRequest) {
   try {
-    const { client, user } = await getRequestAuth(req);
-    if (!client || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const context = await requireApiRole(req, ['user', 'doctor']);
+    if (context instanceof NextResponse) return context;
 
     const { searchParams } = new URL(req.url);
     const profileId = searchParams.get('profile_id');
-
     if (!profileId) {
-      return NextResponse.json(
-        { error: 'profile_id is required' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'profile_id is required' }, { status: 400 });
     }
 
-    // Verify user owns this profile
-    const profile = await getProfileById(profileId, client);
-    if (!profile || profile.user_id !== user.id) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    const records = await getRecordsByProfile(profileId, client);
+    await assertTimelineAccess(context.user.id, context.role, profileId, context.client);
+    const records = await listMedicalRecordsByPatientProfile(profileId, context.client);
     return NextResponse.json(records);
   } catch (error: unknown) {
+    if (error instanceof Error && error.message === 'Forbidden') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
     console.error('GET /api/records failed', error);
     return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }
@@ -37,38 +32,48 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { client, user } = await getRequestAuth(req);
-    if (!client || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const context = await requireApiRole(req, ['user']);
+    if (context instanceof NextResponse) return context;
+
+    const body = (await req.json().catch(() => ({}))) as {
+      profile_id?: unknown;
+      title?: unknown;
+      type?: unknown;
+      date?: unknown;
+      file_url?: unknown;
+      notes?: unknown;
+    };
+
+    const profileId = typeof body.profile_id === 'string' ? body.profile_id : '';
+    const title = typeof body.title === 'string' ? body.title : '';
+    const eventType = typeof body.type === 'string' ? body.type : '';
+    const eventDate = typeof body.date === 'string' ? body.date : '';
+    const fileUrl = typeof body.file_url === 'string' && body.file_url.trim() ? body.file_url.trim() : null;
+    const notes = typeof body.notes === 'string' ? body.notes : null;
+
+    if (!profileId || !title.trim() || !eventType.trim() || !eventDate) {
+      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const body = await req.json();
-    const { profile_id, title, type, date, file_url, notes } = body;
+    const created = await createMedicalEvent(
+      {
+        patientProfileId: profileId,
+        actorId: context.user.id,
+        actorRole: 'user',
+        title: title.trim(),
+        description: notes,
+        eventType: eventType.trim(),
+        eventDate,
+        fileUrl,
+      },
+      context.client
+    );
 
-    if (!profile_id || !title || !type || !date) {
-      return NextResponse.json(
-        { error: 'Missing required fields' },
-        { status: 400 }
-      );
-    }
-
-    // Verify user owns this profile
-    const profile = await getProfileById(profile_id, client);
-    if (!profile || profile.user_id !== user.id) {
+    return NextResponse.json(created, { status: 201 });
+  } catch (error: unknown) {
+    if (error instanceof Error && error.message.toLowerCase().includes('access denied')) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
-
-    const record = await createRecord({
-      profile_id,
-      title,
-      type,
-      date,
-      file_url,
-      notes,
-    }, client);
-
-    return NextResponse.json(record, { status: 201 });
-  } catch (error: unknown) {
     console.error('POST /api/records failed', error);
     return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }

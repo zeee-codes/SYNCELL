@@ -31,3 +31,18 @@ export async function deleteFile(fileUrl: string, client: SupabaseClient = supab
 
   if (error) throw error;
 }
+
+export async function attachFileToEvent(
+  eventId: string,
+  fileUrl: string,
+  client: SupabaseClient = supabase
+): Promise<{ id: string; event_id: string; file_url: string; created_at: string }> {
+  const { data, error } = await client
+    .from('attachments')
+    .insert({ event_id: eventId, file_url: fileUrl })
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  return data as { id: string; event_id: string; file_url: string; created_at: string };
+}

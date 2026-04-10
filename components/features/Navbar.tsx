@@ -1,46 +1,22 @@
-"use client";
+'use client';
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { ThemeToggle } from '@/components/features/ThemeToggle';
+import { useAuthState } from "@/hooks/useAuthState";
 
 export function Navbar() {
   const pathname = usePathname();
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const { session, role } = useAuthState();
+  const isLoggedIn = Boolean(session);
 
-  useEffect(() => {
-    let mounted = true;
-
-    void supabase.auth.getSession().then(({ data }) => {
-      if (mounted) {
-        setIsLoggedIn(Boolean(data.session));
-      }
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (mounted) {
-        setIsLoggedIn(Boolean(session));
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  const hideOn = ["/login", "/signup"];
-  if (hideOn.includes(pathname) || pathname.startsWith("/share/")) return null;
+  if (pathname.startsWith("/login") || pathname.startsWith("/signup") || pathname.startsWith("/share/")) return null;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/70 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/55 backdrop-blur-2xl supports-[backdrop-filter]:bg-slate-950/45">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <Link href="/" className="text-lg font-semibold tracking-tight text-white">
+        <Link href="/" className="animated-gradient-text text-lg font-semibold tracking-tight">
           Syncell
         </Link>
         <nav className="flex items-center gap-2">
@@ -50,7 +26,7 @@ export function Navbar() {
             </Button>
           </Link>
           {isLoggedIn ? (
-            <Link href="/dashboard">
+            <Link href={role === "doctor" ? "/doctor/dashboard" : role === "lab" ? "/lab" : "/dashboard"}>
               <Button size="sm">Dashboard</Button>
             </Link>
           ) : (

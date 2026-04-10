@@ -1,90 +1,49 @@
-'use client';
-
-import { useState } from 'react';
-import { supabase } from '@/lib/supabaseClient';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
-export default function LoginPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const router = useRouter();
+const roleOptions = [
+  {
+    slug: 'user',
+    title: 'User',
+    description: 'Access your patient profiles and keep your medical timeline up to date.',
+  },
+  {
+    slug: 'doctor',
+    title: 'Doctor',
+    description: 'Sign in to review patient history and track treatment updates.',
+  },
+] as const;
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (signInError) {
-      setError(signInError.message);
-      setLoading(false);
-    } else {
-      router.push('/dashboard');
-    }
-  };
-
+export default function LoginRoleSelectionPage() {
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-10">
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-        className="w-full max-w-md"
-      >
-        <Card className="p-8">
-          <h1 className="text-center text-3xl font-semibold text-white">Welcome back</h1>
-          <p className="mt-2 text-center text-sm text-slate-300">
-            Sign in to continue building your timeline.
-          </p>
-          <form onSubmit={handleLogin} className="mt-6 space-y-4">
-            {error ? <p className="rounded-lg bg-rose-500/15 p-3 text-sm text-rose-200">{error}</p> : null}
-            <div>
-              <label htmlFor="email" className="mb-1 block text-sm text-slate-200">
-                Email
-              </label>
-              <Input
-                id="email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            <div>
-              <label htmlFor="password" className="mb-1 block text-sm text-slate-200">
-                Password
-              </label>
-              <Input
-                id="password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-            <Button type="submit" disabled={loading} className="w-full">
-              {loading ? 'Signing in...' : 'Sign in'}
-            </Button>
-            <p className="text-center text-sm text-slate-300">
-              Don&apos;t have an account?{' '}
-              <Link href="/signup" className="text-cyan-300 hover:text-cyan-200">
-                Sign up
+    <main className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-5xl items-center px-4 py-10 sm:px-6">
+      <section className="w-full">
+        <p className="text-center text-sm uppercase tracking-[0.22em] text-cyan-300">Sign in</p>
+        <h1 className="mt-2 text-center text-3xl font-semibold text-white sm:text-4xl">Choose your role</h1>
+        <p className="mx-auto mt-3 max-w-2xl text-center text-slate-300">
+          Continue login as a user or doctor.
+        </p>
+
+        <div className="mt-8 grid gap-4 md:grid-cols-2">
+          {roleOptions.map((role) => (
+            <Card key={role.slug} className="flex flex-col border-white/15 bg-slate-900/65 p-6">
+              <h2 className="text-xl font-semibold text-white">{role.title}</h2>
+              <p className="mt-2 flex-1 text-sm text-slate-300">{role.description}</p>
+              <Link href={`/login/${role.slug}`} className="mt-5">
+                <Button className="w-full">Continue as {role.title}</Button>
               </Link>
-            </p>
-          </form>
-        </Card>
-      </motion.div>
-    </div>
+            </Card>
+          ))}
+        </div>
+
+        <p className="mt-6 text-center text-sm text-slate-300">
+          New here?{' '}
+          <Link href="/signup" className="text-cyan-300 hover:text-cyan-200">
+            Create account
+          </Link>
+        </p>
+      </section>
+    </main>
   );
 }

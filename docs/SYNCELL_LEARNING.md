@@ -9,10 +9,12 @@
 
 ### Folder Structure
 ```
-/app          → Next.js routes (UI + API endpoints)
-/services     → Business logic (reusable across platforms)
-/lib          → Utilities, DB client, types
-/components   → UI components only
+/app                 → Next.js routes (UI + API endpoints)
+/services            → Business logic (reusable across platforms)
+/lib                 → Utilities and client wrappers
+/components/ui       → Reusable UI primitives
+/components/features → Product features and composite UI blocks
+/types               → Shared domain types
 ```
 
 ### Service Layer Pattern
@@ -125,7 +127,7 @@
 
 ### Integration Patterns
 - **API Fetch**: Standard fetch() with error handling
-- **Type Safety**: Import types from `/lib/types`
+- **Type Safety**: Import domain models from `/types/domain`
 - **Router Navigation**: `useRouter` for programmatic navigation
 - **Params Access**: `useParams` for dynamic route params
 - **State Management**: Local useState for component state
@@ -183,3 +185,46 @@
 - Avoided leaking low-level network messages to UI.
 - Replaced “single-shot” upload behavior with retry-aware upload flow.
 - Consolidated unstable fetch logic into shared primitives to reduce drift across pages.
+
+## Role-Based Platform Upgrade (Current)
+
+### Auth model
+- Added explicit three-role identity model: `patient`, `doctor`, `lab`.
+- Role is persisted in:
+  - Supabase auth metadata
+  - `users` table (source of truth for authorization checks)
+- Route protection moved to Next.js `proxy.ts` (replacing deprecated middleware usage).
+
+### Service-layer enforcement
+- UI now delegates all data operations through services:
+  - `authService`
+  - `timelineService`
+  - `reportService`
+  - `doctorService`
+  - `labService`
+  - `aiService`
+- This removed direct Supabase client coupling from React components.
+
+### Timeline architecture
+- Legacy profile timeline (`records`) is preserved for compatibility.
+- Role-based timeline (`timeline_events`) powers doctor/lab workflows.
+- Realtime subscriptions now watch:
+  - `reports`
+  - `timeline_events`
+  - `doctor_notes`
+
+### Secure sharing changes
+- Share URLs now rely on profile `share_token` instead of direct profile identifiers.
+- Public timeline read path moved into SQL RPC (`get_shared_timeline`) to avoid broad public table policies.
+
+### AI integration learnings
+- Gemini access is centralized in backend service (`services/aiService.ts`).
+- Retry + timeout handling is required to avoid hanging UI and uncertain responses.
+- Prompt framing differs by role:
+  - patient: simplified explanation
+  - doctor/lab: concise clinical/technical output
+
+### Operational checklist learned
+- `npm run lint` + `npm run build` must pass before runtime validation.
+- If `npm run dev` fails due existing process, stop conflicting PID and restart.
+- Keep `.env.local` secrets out of source; only expose placeholders in `.env.local.example`.

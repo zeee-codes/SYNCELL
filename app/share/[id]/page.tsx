@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import type { TimelineItem } from '@/lib/types';
+import type { TimelineItem } from '@/types/domain';
 import { safeFetchJson } from '@/lib/safeFetch';
 
 const typeIcons: Record<string, string> = {

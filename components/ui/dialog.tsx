@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
+export const DialogTitle = DialogPrimitive.Title;
+export const DialogDescription = DialogPrimitive.Description;
 
 export function DialogContent({
   className,
@@ -16,10 +18,10 @@ export function DialogContent({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/72 backdrop-blur-sm transition-opacity duration-[var(--motion-standard)] data-[state=open]:opacity-100 data-[state=closed]:opacity-0" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 w-[95vw] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-white/15 bg-slate-900 p-6 text-slate-100 shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out",
+          "glass-panel fixed left-1/2 top-1/2 z-50 w-[95vw] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/20 bg-slate-900/95 p-6 text-slate-100 shadow-[0_30px_90px_-40px_rgba(15,23,42,0.95)] backdrop-blur-xl transition-[opacity,transform,filter] duration-[var(--motion-standard)] data-[state=open]:translate-y-0 data-[state=open]:scale-100 data-[state=open]:opacity-100 data-[state=closed]:translate-y-2 data-[state=closed]:scale-[0.97] data-[state=closed]:opacity-0",
           className,
         )}
         {...props}

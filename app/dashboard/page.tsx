@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { supabase } from '@/lib/supabaseClient';
 import { safeAuthFetchJson } from '@/lib/authFetch';
-import type { Profile } from '@/lib/types';
-import { ProfileCard } from '@/components/ProfileCard';
+import type { Profile } from '@/types/domain';
+import { ProfileCard } from '@/components/features/ProfileCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { getCurrentUser, getCurrentUserRole, signOut } from '@/services/authService';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 
 const FALLBACK_API_ERROR = 'We could not reach the server. Please try again.';
 
@@ -19,6 +20,7 @@ export default function DashboardPage() {
   const [error, setError] = useState('');
   const [name, setName] = useState('');
   const [relation, setRelation] = useState('self');
+  const [dob, setDob] = useState('');
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState(false);
   const router = useRouter();
@@ -26,7 +28,6 @@ export default function DashboardPage() {
   const fetchProfiles = useCallback(async (): Promise<Profile[]> => {
     const result = await safeAuthFetchJson<Profile[]>('/api/profiles');
     if (!result.ok || !result.data) {
-      console.error('Dashboard profile fetch failed', result.error);
       setError(result.error?.message || FALLBACK_API_ERROR);
       setLoading(false);
       return [];
@@ -39,21 +40,46 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const checkUser = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push('/login');
-        return;
+      try {
+        const user = await getCurrentUser();
+        if (!user) {
+          router.push('/login');
+          return;
+        }
+
+        const role = await getCurrentUserRole();
+        if (!role) {
+          router.push('/login');
+          return;
+        }
+
+        if (role === 'doctor') {
+          router.push('/doctor/dashboard');
+          return;
+        }
+
+        if (role === 'lab') {
+          router.push('/lab');
+          return;
+        }
+
+        if (role !== 'user' && role !== 'patient') {
+          router.push('/login/user');
+          return;
+        }
+
+        await fetchProfiles();
+      } catch (authError: unknown) {
+        setError(authError instanceof Error ? authError.message : FALLBACK_API_ERROR);
+        setLoading(false);
       }
-      await fetchProfiles();
     };
 
     void checkUser();
   }, [fetchProfiles, router]);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await signOut();
     router.push('/login');
   };
 
@@ -65,7 +91,7 @@ export default function DashboardPage() {
     const result = await safeAuthFetchJson<Profile>('/api/profiles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, relation }),
+      body: JSON.stringify({ name, relation, dob: dob || null }),
     });
 
     try {
@@ -78,8 +104,8 @@ export default function DashboardPage() {
       setOpen(false);
       setName('');
       setRelation('self');
+      setDob('');
     } catch (createError: unknown) {
-      console.error('Dashboard profile creation failed', createError);
       setError(createError instanceof Error ? createError.message : 'Failed to create profile');
     } finally {
       setCreating(false);
@@ -107,6 +133,7 @@ export default function DashboardPage() {
               <Button>+ Add Profile</Button>
             </DialogTrigger>
             <DialogContent>
+              <DialogTitle className="sr-only">Create profile</DialogTitle>
               <h2 className="text-xl font-semibold text-white">Create profile</h2>
               <form onSubmit={createProfile} className="mt-4 space-y-4">
                 <div>
@@ -128,8 +155,12 @@ export default function DashboardPage() {
                     <option value="other">Other</option>
                   </select>
                 </div>
-                <Button type="submit" disabled={creating} className="w-full">
-                  {creating ? 'Creating...' : 'Create Profile'}
+                <div>
+                  <label className="mb-1 block text-sm text-slate-200">Date of birth (optional)</label>
+                  <Input type="date" value={dob} onChange={(event) => setDob(event.target.value)} />
+                </div>
+                <Button type="submit" loading={creating} disabled={creating} className="w-full">
+                  Create Profile
                 </Button>
               </form>
             </DialogContent>
@@ -146,17 +177,45 @@ export default function DashboardPage() {
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
-          className="rounded-2xl border border-white/15 bg-white/10 p-10 text-center backdrop-blur-md"
+          transition={{ duration: MOTION_DURATION.standard, ease: MOTION_EASE.entry }}
+          className="glass-panel rounded-3xl border border-white/20 bg-white/[0.09] p-10 text-center backdrop-blur-xl"
         >
           <p className="text-slate-200">No profiles yet. Create your first one.</p>
         </motion.div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <motion.div
+          initial="hidden"
+          animate="show"
+          variants={{
+            hidden: {},
+            show: {
+              transition: {
+                staggerChildren: 0.06,
+                delayChildren: 0.04,
+              },
+            },
+          }}
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        >
           {profiles.map((profile) => (
-            <ProfileCard key={profile.id} profile={profile} />
+            <motion.div
+              key={profile.id}
+              variants={{
+                hidden: { opacity: 0, y: 20 },
+                show: {
+                  opacity: 1,
+                  y: 0,
+                  transition: {
+                    duration: MOTION_DURATION.standard,
+                    ease: MOTION_EASE.entry,
+                  },
+                },
+              }}
+            >
+              <ProfileCard profile={profile} />
+            </motion.div>
           ))}
-        </div>
+        </motion.div>
       )}
     </main>
   );

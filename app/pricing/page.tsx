@@ -1,4 +1,4 @@
-import { PricingCard } from '@/components/PricingCard';
+import { PricingCard } from '@/components/features/PricingCard';
 
 export default function PricingPage() {
   return (

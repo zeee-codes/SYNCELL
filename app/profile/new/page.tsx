@@ -15,6 +15,7 @@ interface CreatedProfile {
 export default function NewProfilePage() {
   const [name, setName] = useState('');
   const [relation, setRelation] = useState('self');
+  const [dob, setDob] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
@@ -27,7 +28,7 @@ export default function NewProfilePage() {
     const result = await safeAuthFetchJson<CreatedProfile>('/api/profiles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, relation }),
+      body: JSON.stringify({ name, relation, dob: dob || null }),
     });
 
     try {
@@ -84,6 +85,17 @@ export default function NewProfilePage() {
               <option value="sibling">Sibling</option>
               <option value="other">Other</option>
             </select>
+          </div>
+          <div>
+            <label htmlFor="dob" className="mb-1 block text-sm text-slate-200">
+              Date of birth (optional)
+            </label>
+            <Input
+              id="dob"
+              type="date"
+              value={dob}
+              onChange={(event) => setDob(event.target.value)}
+            />
           </div>
           <div className="flex gap-3">
             <Button type="submit" disabled={loading} className="flex-1">

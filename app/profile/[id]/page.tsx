@@ -5,18 +5,20 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { motion } from 'framer-motion';
-import { supabase } from '@/lib/supabaseClient';
-import type { TimelineItem as TimelineItemType } from '@/lib/types';
+import type { DoctorPatientConnection, TimelineItem as TimelineItemType } from '@/types/domain';
 import { Button } from '@/components/ui/button';
-import { UploadBox } from '@/components/UploadBox';
-import { TimelineItem } from '@/components/TimelineItem';
-import { safeFetchJson } from '@/lib/safeFetch';
+import { UploadBox } from '@/components/features/UploadBox';
+import { TimelineItem } from '@/components/features/TimelineItem';
+import { safeAuthFetchJson } from '@/lib/authFetch';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
+import { getCurrentUser, getCurrentUserRole } from '@/services/authService';
+import { subscribeToProfileRecords } from '@/services/timelineService';
 
 type ViewMode = 'timeline' | 'flow';
 const TIMELINE_CHUNK_SIZE = 30;
 
 const FlowChartView = dynamic(
-  () => import('@/components/FlowChartView').then((mod) => mod.FlowChartView),
+  () => import('@/components/features/FlowChartView').then((mod) => mod.FlowChartView),
   {
     ssr: false,
     loading: () => (
@@ -35,13 +37,16 @@ export default function ProfilePage() {
   const [mode, setMode] = useState<ViewMode>('timeline');
   const [flowEnabled, setFlowEnabled] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
+  const [latestConnectionCode, setLatestConnectionCode] = useState('');
+  const [connectionLoading, setConnectionLoading] = useState(false);
+  const [connectionError, setConnectionError] = useState('');
   const [visibleTimelineCount, setVisibleTimelineCount] = useState(TIMELINE_CHUNK_SIZE);
   const realtimeRefreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchTimeline = useCallback(async (background = false) => {
     if (!background) setLoading(true);
 
-    const result = await safeFetchJson<TimelineItemType[]>(`/api/timeline/${profileId}`);
+    const result = await safeAuthFetchJson<TimelineItemType[]>(`/api/timeline/${profileId}`);
     if (!result.ok || !result.data) {
       setError(result.error?.message || 'Timeline is temporarily unavailable.');
       setLoading(false);
@@ -63,14 +68,39 @@ export default function ProfilePage() {
         setLoading(false);
         return;
       }
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push('/login');
-        return;
+      try {
+        const user = await getCurrentUser();
+        if (!user) {
+          router.push('/login');
+          return;
+        }
+
+        const role = await getCurrentUserRole();
+        if (!role) {
+          router.push('/login');
+          return;
+        }
+
+        if (role === 'doctor') {
+          router.push('/doctor/dashboard');
+          return;
+        }
+
+        if (role === 'lab') {
+          router.push('/lab');
+          return;
+        }
+
+        if (role !== 'user' && role !== 'patient') {
+          router.push('/login/user');
+          return;
+        }
+
+        await fetchTimeline(false);
+      } catch (authError: unknown) {
+        setError(authError instanceof Error ? authError.message : 'Timeline is temporarily unavailable.');
+        setLoading(false);
       }
-      await fetchTimeline(false);
     };
 
     void checkAuth();
@@ -79,27 +109,20 @@ export default function ProfilePage() {
   useEffect(() => {
     if (!profileId) return;
 
-    const channel = supabase
-      .channel(`records:${profileId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'records', filter: `profile_id=eq.${profileId}` },
-        () => {
-          if (realtimeRefreshTimeoutRef.current) {
-            clearTimeout(realtimeRefreshTimeoutRef.current);
-          }
-          realtimeRefreshTimeoutRef.current = setTimeout(() => {
-            void fetchTimeline(true);
-          }, 200);
-        }
-      )
-      .subscribe();
+    const unsubscribe = subscribeToProfileRecords(profileId, () => {
+      if (realtimeRefreshTimeoutRef.current) {
+        clearTimeout(realtimeRefreshTimeoutRef.current);
+      }
+      realtimeRefreshTimeoutRef.current = setTimeout(() => {
+        void fetchTimeline(true);
+      }, 200);
+    });
 
     return () => {
       if (realtimeRefreshTimeoutRef.current) {
         clearTimeout(realtimeRefreshTimeoutRef.current);
       }
-      void supabase.removeChannel(channel);
+      unsubscribe();
     };
   }, [fetchTimeline, profileId]);
 
@@ -114,6 +137,25 @@ export default function ProfilePage() {
     setFlowEnabled(true);
     setMode('flow');
   }, []);
+
+  const generateConnectionCode = useCallback(async () => {
+    setConnectionLoading(true);
+    setConnectionError('');
+
+    const result = await safeAuthFetchJson<DoctorPatientConnection>('/api/connections', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patientProfileId: profileId }),
+    });
+
+    setConnectionLoading(false);
+    if (!result.ok || !result.data) {
+      setConnectionError(result.error?.message || 'Failed to create doctor connection code');
+      return;
+    }
+
+    setLatestConnectionCode(result.data.connection_code);
+  }, [profileId]);
 
   if (loading) {
     return (
@@ -131,7 +173,11 @@ export default function ProfilePage() {
             ← Back to dashboard
           </Link>
           <h1 className="mt-2 text-3xl font-semibold text-white">{profile?.name || 'Profile'}</h1>
-          {profile ? <p className="text-sm text-slate-300">{profile.relation}</p> : null}
+          {profile ? (
+            <p className="text-sm text-slate-300">
+              {profile.dob ? `DOB: ${profile.dob}` : profile.relation || 'Patient profile'}
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -144,6 +190,9 @@ export default function ProfilePage() {
             Flow View
           </Button>
           <Button onClick={() => setShowUpload((prev) => !prev)}>+ Upload</Button>
+          <Button variant="secondary" loading={connectionLoading} onClick={() => void generateConnectionCode()}>
+            Connect Doctor
+          </Button>
         </div>
       </div>
 
@@ -151,8 +200,8 @@ export default function ProfilePage() {
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25 }}
-          className="mb-6 rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-md"
+          transition={{ duration: MOTION_DURATION.standard, ease: MOTION_EASE.entry }}
+          className="glass-panel mb-6 rounded-3xl border border-white/20 bg-white/[0.09] p-5 backdrop-blur-xl"
         >
           <UploadBox
             profileId={profileId}
@@ -164,20 +213,65 @@ export default function ProfilePage() {
         </motion.div>
       ) : null}
 
+      {latestConnectionCode ? (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: MOTION_DURATION.standard, ease: MOTION_EASE.entry }}
+          className="glass-panel mb-6 rounded-3xl border border-cyan-300/35 bg-cyan-500/10 p-5 backdrop-blur-xl"
+        >
+          <p className="text-sm text-cyan-100">Share this code with your doctor to connect this profile:</p>
+          <p className="mt-2 text-2xl font-semibold tracking-widest text-cyan-200">{latestConnectionCode}</p>
+        </motion.div>
+      ) : null}
+
+      {connectionError ? (
+        <p className="mb-4 rounded-lg bg-rose-500/15 p-3 text-sm text-rose-200">{connectionError}</p>
+      ) : null}
+
       {error ? <p className="mb-4 rounded-lg bg-rose-500/15 p-3 text-sm text-rose-200">{error}</p> : null}
 
       {timeline.length === 0 ? (
-        <div className="rounded-2xl border border-white/15 bg-white/10 p-10 text-center text-slate-300">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: MOTION_DURATION.standard, ease: MOTION_EASE.entry }}
+          className="glass-panel rounded-3xl border border-white/20 bg-white/[0.09] p-10 text-center text-slate-300"
+        >
           No records yet.
-        </div>
+        </motion.div>
       ) : mode === 'timeline' ? (
         <div className="relative space-y-4 pl-6">
-          <div className="absolute left-2 top-2 h-[calc(100%-0.5rem)] w-px bg-cyan-300/30" />
-          {visibleTimeline.map((item) => (
-            <div key={item.record.id} className="relative">
-              <div className="absolute -left-[23px] top-5 h-3 w-3 rounded-full bg-cyan-300 shadow-[0_0_0_4px_rgba(34,211,238,0.2)]" />
+          <motion.div
+            initial={{ scaleY: 0 }}
+            animate={{ scaleY: 1 }}
+            transition={{ duration: MOTION_DURATION.complex, ease: MOTION_EASE.entry }}
+            className="absolute left-2 top-2 h-[calc(100%-0.5rem)] w-px origin-top bg-gradient-to-b from-cyan-200/75 via-cyan-300/40 to-cyan-300/15"
+          />
+          {visibleTimeline.map((item, index) => (
+            <motion.div
+              key={item.record.id}
+              initial={{ opacity: 0, x: -24 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{
+                duration: MOTION_DURATION.standard,
+                delay: index * 0.04,
+                ease: MOTION_EASE.entry,
+              }}
+              className="relative"
+            >
+              <motion.div
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{
+                  duration: MOTION_DURATION.standard,
+                  delay: index * 0.04 + 0.08,
+                  ease: MOTION_EASE.entry,
+                }}
+                className="absolute -left-[23px] top-5 h-3 w-3 rounded-full bg-cyan-300 shadow-[0_0_0_4px_rgba(34,211,238,0.2)]"
+              />
               <TimelineItem item={item} />
-            </div>
+            </motion.div>
           ))}
           {visibleTimelineCount < timeline.length ? (
             <div className="pt-2">
@@ -197,7 +291,7 @@ export default function ProfilePage() {
       )}
 
       <div className="mt-8">
-        <Link href={`/share/${profileId}`} className="text-sm text-cyan-300 hover:text-cyan-200">
+        <Link href={`/share/${profile?.share_token || profileId}`} className="text-sm text-cyan-300 hover:text-cyan-200">
           Open clean share mode →
         </Link>
       </div>
