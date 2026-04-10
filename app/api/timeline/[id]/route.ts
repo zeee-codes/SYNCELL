@@ -1,0 +1,16 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getTimeline } from '@/services/timelineService';
+import { getErrorMessage } from '@/lib/error';
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const timeline = await getTimeline(id);
+    return NextResponse.json(timeline);
+  } catch (error: unknown) {
+    return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
+  }
+}
