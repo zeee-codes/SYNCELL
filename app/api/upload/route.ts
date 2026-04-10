@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { uploadFile } from '@/services/uploadService';
-import { getCurrentUser } from '@/services/authService';
 import { getErrorMessage } from '@/lib/error';
+import { getRequestAuth } from '@/lib/supabaseServer';
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
+    const { client, user } = await getRequestAuth(req);
+    if (!client || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -17,9 +17,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
 
-    const fileUrl = await uploadFile(file, user.id);
+    const fileUrl = await uploadFile(file, user.id, client);
     return NextResponse.json({ url: fileUrl });
   } catch (error: unknown) {
+    console.error('POST /api/upload failed', error);
     return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }
 }

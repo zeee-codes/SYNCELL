@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { getAccessTokenSafe, safeAuthFetchJson } from "@/lib/authFetch";
 
 interface UploadBoxProps {
   profileId: string;
@@ -14,6 +15,9 @@ interface UploadBoxProps {
 interface UploadResult {
   url: string;
 }
+
+const UPLOAD_RETRIES = 2;
+const UPLOAD_TIMEOUT_MS = 20000;
 
 export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
   const [title, setTitle] = useState("");
@@ -28,10 +32,19 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
   const [success, setSuccess] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const uploadWithProgress = async (selectedFile: File): Promise<UploadResult> =>
-    new Promise((resolve, reject) => {
+  const uploadWithProgress = async (selectedFile: File): Promise<UploadResult> => {
+    const tokenResult = await getAccessTokenSafe();
+    if (!tokenResult.ok || !tokenResult.data) {
+      throw new Error(tokenResult.error?.message || "Your session has expired. Please sign in again.");
+    }
+    const accessToken = tokenResult.data.accessToken;
+
+    const sendUploadAttempt = () =>
+      new Promise<UploadResult>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/upload");
+      xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+      xhr.timeout = UPLOAD_TIMEOUT_MS;
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) {
           setProgress(Math.round((event.loaded / event.total) * 100));
@@ -41,14 +54,27 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(JSON.parse(xhr.responseText) as UploadResult);
         } else {
-          reject(new Error("Failed to upload file"));
+          reject(new Error("Upload failed"));
         }
       };
-      xhr.onerror = () => reject(new Error("Upload error"));
+      xhr.onerror = () => reject(new Error("Upload network error"));
+      xhr.ontimeout = () => reject(new Error("Upload timed out"));
       const formData = new FormData();
       formData.append("file", selectedFile);
       xhr.send(formData);
     });
+
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt <= UPLOAD_RETRIES; attempt += 1) {
+      try {
+        return await sendUploadAttempt();
+      } catch (error) {
+        lastError = error as Error;
+      }
+    }
+
+    throw lastError || new Error("Upload failed");
+  };
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -64,7 +90,7 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
         fileUrl = uploadResult.url;
       }
 
-      const response = await fetch("/api/records", {
+      const result = await safeAuthFetchJson<{ id: string }>("/api/records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -77,8 +103,8 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
         }),
       });
 
-      if (!response.ok) {
-        throw new Error("Failed to create record");
+      if (!result.ok) {
+        throw new Error(result.error?.message || "Failed to create record");
       }
 
       setTitle("");
@@ -91,7 +117,8 @@ export function UploadBox({ profileId, onCreated }: UploadBoxProps) {
       setSuccess("Record added successfully.");
       onCreated();
     } catch (submitError: unknown) {
-      setError(submitError instanceof Error ? submitError.message : "Failed to add record");
+      console.error("Record upload/create failed", submitError);
+      setError("Could not save this record. Please retry.");
     } finally {
       setLoading(false);
     }

@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 
 -- Create records table
-CREATE TABLE records (
+CREATE TABLE IF NOT EXISTS records (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   profile_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
@@ -18,6 +18,12 @@ CREATE TABLE records (
   notes TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Query performance indexes
+CREATE INDEX IF NOT EXISTS idx_profiles_user_id ON profiles(user_id);
+CREATE INDEX IF NOT EXISTS idx_profiles_created_at ON profiles(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_records_profile_id ON records(profile_id);
+CREATE INDEX IF NOT EXISTS idx_records_created_at ON records(created_at DESC);
 
 -- Enable Row Level Security
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
@@ -112,3 +118,38 @@ CREATE POLICY "Users can delete own files"
     bucket_id = 'records' AND
     auth.uid()::text = (storage.foldername(name))[1]
   );
+
+-- Auto-create a default profile for every new auth user
+CREATE OR REPLACE FUNCTION public.handle_new_user_profile()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.profiles (user_id, name, relation)
+  VALUES (NEW.id, COALESCE(split_part(NEW.email, '@', 1), 'My Profile'), 'self');
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created_profile ON auth.users;
+
+CREATE TRIGGER on_auth_user_created_profile
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user_profile();
+
+-- Realtime updates for timeline auto-sync
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'records'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.records;
+  END IF;
+END;
+$$;

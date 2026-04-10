@@ -1,8 +1,9 @@
 import { supabase } from '@/lib/supabaseClient';
 import { Record } from '@/lib/types';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
-export async function getRecordsByProfile(profileId: string): Promise<Record[]> {
-  const { data, error } = await supabase
+export async function getRecordsByProfile(profileId: string, client: SupabaseClient = supabase): Promise<Record[]> {
+  const { data, error } = await client
     .from('records')
     .select('*')
     .eq('profile_id', profileId)
@@ -19,8 +20,8 @@ export async function createRecord(record: {
   date: string;
   file_url?: string;
   notes?: string;
-}): Promise<Record> {
-  const { data, error } = await supabase
+}, client: SupabaseClient = supabase): Promise<Record> {
+  const { data, error } = await client
     .from('records')
     .insert(record)
     .select()
@@ -30,8 +31,8 @@ export async function createRecord(record: {
   return data;
 }
 
-export async function deleteRecord(recordId: string): Promise<void> {
-  const { error } = await supabase
+export async function deleteRecord(recordId: string, client: SupabaseClient = supabase): Promise<void> {
+  const { error } = await client
     .from('records')
     .delete()
     .eq('id', recordId);
@@ -41,9 +42,10 @@ export async function deleteRecord(recordId: string): Promise<void> {
 
 export async function updateRecord(
   recordId: string,
-  updates: Partial<Record>
+  updates: Partial<Record>,
+  client: SupabaseClient = supabase
 ): Promise<Record> {
-  const { data, error } = await supabase
+  const { data, error } = await client
     .from('records')
     .update(updates)
     .eq('id', recordId)

@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createRecord, getRecordsByProfile } from '@/services/recordService';
-import { getCurrentUser } from '@/services/authService';
 import { getProfileById } from '@/services/profileService';
 import { getErrorMessage } from '@/lib/error';
+import { getRequestAuth } from '@/lib/supabaseServer';
 
 export async function GET(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
+    const { client, user } = await getRequestAuth(req);
+    if (!client || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -22,22 +22,23 @@ export async function GET(req: NextRequest) {
     }
 
     // Verify user owns this profile
-    const profile = await getProfileById(profileId);
+    const profile = await getProfileById(profileId, client);
     if (!profile || profile.user_id !== user.id) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    const records = await getRecordsByProfile(profileId);
+    const records = await getRecordsByProfile(profileId, client);
     return NextResponse.json(records);
   } catch (error: unknown) {
+    console.error('GET /api/records failed', error);
     return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
+    const { client, user } = await getRequestAuth(req);
+    if (!client || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Verify user owns this profile
-    const profile = await getProfileById(profile_id);
+    const profile = await getProfileById(profile_id, client);
     if (!profile || profile.user_id !== user.id) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
@@ -64,10 +65,11 @@ export async function POST(req: NextRequest) {
       date,
       file_url,
       notes,
-    });
+    }, client);
 
     return NextResponse.json(record, { status: 201 });
   } catch (error: unknown) {
+    console.error('POST /api/records failed', error);
     return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }
 }

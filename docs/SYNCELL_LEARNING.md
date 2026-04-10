@@ -157,3 +157,29 @@
 - **Upload experience**: Drag-and-drop, upload progress, and success/error feedback.
 - **Share mode clarity**: `/share/[id]` is distraction-free and doctor-friendly.
 - **Monetization readiness**: `/pricing` added with free/pro plan UI and feature comparison table.
+
+## Reliability + Performance Optimizations (Latest)
+
+### What caused fetch failures
+- API calls were relying on raw `fetch()` and ad-hoc error handling.
+- Session-expired states could bubble up as inconsistent request errors.
+- Some user flows had repeated request patterns without shared retry/timeout behavior.
+
+### What fixed it
+- Added `lib/safeFetch.ts`:
+  - retry with backoff
+  - 5s timeout guard
+  - structured return object (`ok`, `data`, `error`) instead of raw throws
+- Added `safeAuthFetchJson()` and `getAccessTokenSafe()` in `lib/authFetch.ts`.
+- Migrated profile/timeline/share/upload client flows to safe fetch wrappers.
+- Added global error boundaries (`app/error.tsx`, `app/global-error.tsx`) to prevent blank screens.
+
+### Realtime + database learnings
+- Added `records` table to `supabase_realtime` publication to support live timeline sync.
+- Added indexes for `profiles.user_id`, `records.profile_id`, and `created_at` sort paths.
+- Realtime subscriptions need debounce to avoid request storms when multiple DB events land quickly.
+
+### Mistakes corrected
+- Avoided leaking low-level network messages to UI.
+- Replaced “single-shot” upload behavior with retry-aware upload flow.
+- Consolidated unstable fetch logic into shared primitives to reduce drift across pages.

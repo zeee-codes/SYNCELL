@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import type { TimelineItem } from '@/lib/types';
+import { safeFetchJson } from '@/lib/safeFetch';
 
 const typeIcons: Record<string, string> = {
   lab: '🧪',
@@ -20,20 +21,24 @@ export default function SharePage() {
   const [error, setError] = useState('');
 
   const fetchTimeline = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/timeline/${id}`);
-      if (!response.ok) throw new Error('Failed to fetch timeline');
-      const data = (await response.json()) as TimelineItem[];
-      setTimeline(data);
-    } catch (fetchError: unknown) {
-      setError(fetchError instanceof Error ? fetchError.message : 'Failed to fetch timeline');
-    } finally {
+    setLoading(true);
+    const result = await safeFetchJson<TimelineItem[]>(`/api/timeline/${id}`);
+    if (!result.ok || !result.data) {
+      setError(result.error?.message || 'Unable to load shared timeline right now.');
       setLoading(false);
+      return;
     }
+
+    setTimeline(result.data);
+    setError('');
+    setLoading(false);
   }, [id]);
 
   useEffect(() => {
-    void fetchTimeline();
+    const timer = window.setTimeout(() => {
+      void fetchTimeline();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchTimeline]);
 
   if (loading) {
@@ -48,6 +53,12 @@ export default function SharePage() {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
         <p className="rounded-lg bg-rose-500/15 p-4 text-rose-200">{error}</p>
+        <button
+          onClick={() => void fetchTimeline()}
+          className="ml-3 rounded-lg border border-rose-400/30 px-3 py-2 text-sm text-rose-100 hover:bg-rose-500/20"
+        >
+          Retry
+        </button>
       </div>
     );
   }

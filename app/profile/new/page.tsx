@@ -6,10 +6,7 @@ import Link from 'next/link';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-
-interface ApiError {
-  error?: string;
-}
+import { safeAuthFetchJson } from '@/lib/authFetch';
 
 interface CreatedProfile {
   id: string;
@@ -27,22 +24,22 @@ export default function NewProfilePage() {
     setLoading(true);
     setError('');
 
-    try {
-      const response = await fetch('/api/profiles', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, relation }),
-      });
+    const result = await safeAuthFetchJson<CreatedProfile>('/api/profiles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, relation }),
+    });
 
-      if (!response.ok) {
-        const payload = (await response.json()) as ApiError;
-        throw new Error(payload.error || 'Failed to create profile');
+    try {
+      if (!result.ok || !result.data) {
+        throw new Error(result.error?.message || 'Failed to create profile');
       }
 
-      const profile = (await response.json()) as CreatedProfile;
+      const profile = result.data;
       router.push(`/profile/${profile.id}`);
     } catch (submitError: unknown) {
-      setError(submitError instanceof Error ? submitError.message : 'Failed to create profile');
+      console.error('New profile submission failed', submitError);
+      setError('Failed to create profile. Please try again.');
     } finally {
       setLoading(false);
     }

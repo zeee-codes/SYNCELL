@@ -1,26 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createProfile, getProfiles } from '@/services/profileService';
-import { getCurrentUser } from '@/services/authService';
 import { getErrorMessage } from '@/lib/error';
+import { getRequestAuth } from '@/lib/supabaseServer';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
+    const { client, user } = await getRequestAuth(req);
+    if (!client || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const profiles = await getProfiles(user.id);
+    const profiles = await getProfiles(user.id, client);
     return NextResponse.json(profiles);
   } catch (error: unknown) {
+    console.error('GET /api/profiles failed', error);
     return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
+    const { client, user } = await getRequestAuth(req);
+    if (!client || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -33,9 +34,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const profile = await createProfile(user.id, name, relation);
+    const profile = await createProfile(user.id, name, relation, client);
     return NextResponse.json(profile, { status: 201 });
   } catch (error: unknown) {
+    console.error('POST /api/profiles failed', error);
     return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }
 }

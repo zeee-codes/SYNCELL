@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -10,6 +10,7 @@ import type { TimelineItem as TimelineItemType } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { UploadBox } from '@/components/UploadBox';
 import { TimelineItem } from '@/components/TimelineItem';
+import { safeFetchJson } from '@/lib/safeFetch';
 
 type ViewMode = 'timeline' | 'flow';
 const TIMELINE_CHUNK_SIZE = 30;
@@ -35,18 +36,24 @@ export default function ProfilePage() {
   const [flowEnabled, setFlowEnabled] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [visibleTimelineCount, setVisibleTimelineCount] = useState(TIMELINE_CHUNK_SIZE);
+  const realtimeRefreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchTimeline = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/timeline/${profileId}`);
-      if (!response.ok) throw new Error('Failed to fetch timeline');
-      const data = (await response.json()) as TimelineItemType[];
-      setTimeline(data);
-    } catch (timelineError: unknown) {
-      setError(timelineError instanceof Error ? timelineError.message : 'Failed to fetch timeline');
-    } finally {
+  const fetchTimeline = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
+
+    const result = await safeFetchJson<TimelineItemType[]>(`/api/timeline/${profileId}`);
+    if (!result.ok || !result.data) {
+      setError(result.error?.message || 'Timeline is temporarily unavailable.');
       setLoading(false);
+      return;
     }
+
+    setTimeline(result.data);
+    if (!background) {
+      setVisibleTimelineCount(TIMELINE_CHUNK_SIZE);
+    }
+    setError('');
+    setLoading(false);
   }, [profileId]);
 
   useEffect(() => {
@@ -63,21 +70,44 @@ export default function ProfilePage() {
         router.push('/login');
         return;
       }
-      await fetchTimeline();
+      await fetchTimeline(false);
     };
 
     void checkAuth();
   }, [fetchTimeline, profileId, router]);
+
+  useEffect(() => {
+    if (!profileId) return;
+
+    const channel = supabase
+      .channel(`records:${profileId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'records', filter: `profile_id=eq.${profileId}` },
+        () => {
+          if (realtimeRefreshTimeoutRef.current) {
+            clearTimeout(realtimeRefreshTimeoutRef.current);
+          }
+          realtimeRefreshTimeoutRef.current = setTimeout(() => {
+            void fetchTimeline(true);
+          }, 200);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (realtimeRefreshTimeoutRef.current) {
+        clearTimeout(realtimeRefreshTimeoutRef.current);
+      }
+      void supabase.removeChannel(channel);
+    };
+  }, [fetchTimeline, profileId]);
 
   const profile = useMemo(() => timeline[0]?.profile, [timeline]);
   const visibleTimeline = useMemo(
     () => timeline.slice(0, visibleTimelineCount),
     [timeline, visibleTimelineCount],
   );
-
-  useEffect(() => {
-    setVisibleTimelineCount(TIMELINE_CHUNK_SIZE);
-  }, [timeline]);
 
   const handleTimelineMode = useCallback(() => setMode('timeline'), []);
   const handleFlowMode = useCallback(() => {

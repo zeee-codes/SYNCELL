@@ -4,15 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { supabase } from '@/lib/supabaseClient';
+import { safeAuthFetchJson } from '@/lib/authFetch';
 import type { Profile } from '@/lib/types';
 import { ProfileCard } from '@/components/ProfileCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 
-interface ApiError {
-  error?: string;
-}
+const FALLBACK_API_ERROR = 'We could not reach the server. Please try again.';
 
 export default function DashboardPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -24,17 +23,18 @@ export default function DashboardPage() {
   const [open, setOpen] = useState(false);
   const router = useRouter();
 
-  const fetchProfiles = useCallback(async () => {
-    try {
-      const response = await fetch('/api/profiles');
-      if (!response.ok) throw new Error('Failed to fetch profiles');
-      const data = (await response.json()) as Profile[];
-      setProfiles(data);
-    } catch (fetchError: unknown) {
-      setError(fetchError instanceof Error ? fetchError.message : 'Failed to fetch profiles');
-    } finally {
+  const fetchProfiles = useCallback(async (): Promise<Profile[]> => {
+    const result = await safeAuthFetchJson<Profile[]>('/api/profiles');
+    if (!result.ok || !result.data) {
+      console.error('Dashboard profile fetch failed', result.error);
+      setError(result.error?.message || FALLBACK_API_ERROR);
       setLoading(false);
+      return [];
     }
+
+    setProfiles(result.data);
+    setLoading(false);
+    return result.data;
   }, []);
 
   useEffect(() => {
@@ -62,24 +62,24 @@ export default function DashboardPage() {
     setError('');
     setCreating(true);
 
-    try {
-      const response = await fetch('/api/profiles', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, relation }),
-      });
+    const result = await safeAuthFetchJson<Profile>('/api/profiles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, relation }),
+    });
 
-      if (!response.ok) {
-        const payload = (await response.json()) as ApiError;
-        throw new Error(payload.error || 'Failed to create profile');
+    try {
+      if (!result.ok || !result.data) {
+        throw new Error(result.error?.message || FALLBACK_API_ERROR);
       }
 
-      const profile = (await response.json()) as Profile;
+      const profile = result.data;
       setProfiles((prev) => [profile, ...prev]);
       setOpen(false);
       setName('');
       setRelation('self');
     } catch (createError: unknown) {
+      console.error('Dashboard profile creation failed', createError);
       setError(createError instanceof Error ? createError.message : 'Failed to create profile');
     } finally {
       setCreating(false);

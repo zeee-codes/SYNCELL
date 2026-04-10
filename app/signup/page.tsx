@@ -7,30 +7,65 @@ import Link from 'next/link';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { safeAuthFetchJson } from '@/lib/authFetch';
 
 export default function SignupPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const router = useRouter();
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
+    setSuccess('');
 
-    const { error: signUpError } = await supabase.auth.signUp({
+    const { data, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/login`,
+      },
     });
 
     if (signUpError) {
+      console.error('Signup failed', signUpError);
       setError(signUpError.message);
       setLoading(false);
-    } else {
-      router.push('/dashboard');
+      return;
     }
+
+    if (data.session) {
+      try {
+        const existingProfilesResult = await safeAuthFetchJson<Array<{ id: string }>>('/api/profiles');
+        const existingProfiles =
+          existingProfilesResult.ok && existingProfilesResult.data ? existingProfilesResult.data : [];
+
+        if (existingProfiles.length === 0) {
+          const displayName = email.split('@')[0] || 'My Profile';
+          const createProfileResult = await safeAuthFetchJson<{ id: string }>('/api/profiles', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: displayName, relation: 'self' }),
+          });
+
+          if (!createProfileResult.ok) {
+            throw new Error(createProfileResult.error?.message || 'Failed to create profile');
+          }
+        }
+      } catch (profileError: unknown) {
+        console.error('Auto profile creation after signup failed', profileError);
+      }
+
+      router.push('/dashboard');
+      return;
+    }
+
+    setSuccess('Signup successful. Check your inbox to verify your email before logging in.');
+    setLoading(false);
   };
 
   return (
@@ -43,6 +78,7 @@ export default function SignupPage() {
           </p>
           <form onSubmit={handleSignup} className="mt-6 space-y-4">
             {error ? <p className="rounded-lg bg-rose-500/15 p-3 text-sm text-rose-200">{error}</p> : null}
+            {success ? <p className="rounded-lg bg-emerald-500/15 p-3 text-sm text-emerald-200">{success}</p> : null}
             <div>
               <label htmlFor="email" className="mb-1 block text-sm text-slate-200">
                 Email
